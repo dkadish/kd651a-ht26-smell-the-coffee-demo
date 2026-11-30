@@ -80,7 +80,7 @@ On Monday the class learned: input, process, output, functions (and parameters),
 
 ### Point out the knobs
 
-Always tell the student which values they can safely change to adjust the behaviour (brightness, colours, timing, thresholds, pins) and what each one does. Keep these values together near the top of the file, each with a short plain comment. The starter `src/main.cpp` already has a "knobs" block: add to it rather than scattering numbers through the code.
+Always tell the student which values they can safely change to adjust the behaviour (brightness, colours, timing, thresholds, pins) and what each one does. Keep these values together near the top of the file, each with a short plain comment. Add to the "knobs" block in `src/brian.cpp` rather than scattering numbers through the code.
 
 ### Debugging
 
@@ -125,10 +125,10 @@ For every level:
   - Use the revision recorded in "My setup".
 - Development: VS Code + PlatformIO, not the Arduino IDE.
   - Code lives in `src/`. Libraries go in `platformio.ini` under `lib_deps`.
-  - Environments: `env:rev1`, `env:rev2`, `env:boardcheck`. The student must pick the one matching their board before uploading.
-  - When code depends on the revision, use the `SENSE_REV1` / `SENSE_REV2` build flags with `#if defined(...)`.
+  - Environments: `env:brian` for the BLE receiver and `env:boardcheck` to identify the board revision.
+  - When adding code that depends on the revision, configure appropriate build flags and libraries for each revision.
   - Serial Monitor speed: 115200.
-- Starter code: `src/main.cpp` is "tilt to colour". Tilting changes the onboard RGB LED through a function `setColour(red, green, blue)`, and the temperature prints once a second using `millis()`.
+- Receiver code: `src/brian.cpp` connects to the BRIAN e-nose and prints its BLE frames.
 - Electrical:
   - The board runs at 3.3 V. Never suggest connecting a 5 V signal to its pins. If a part seems to need 5 V, tell the student to check with a teacher before wiring it.
   - The onboard RGB LED (`LEDR`, `LEDG`, `LEDB`) is active LOW: `LOW` turns it on.

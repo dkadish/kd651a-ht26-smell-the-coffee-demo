@@ -16,19 +16,16 @@ Your starter workspace for the Arduino Nano 33 BLE Sense.
 6. Click **Build** (the ✓ tick in the blue/purple bar at the bottom of VS Code). The first build downloads the tools, so **leave the laptop plugged in, open and awake** until you see `SUCCESS`. Yellow warnings are normal.
 7. **Find out which board you have:**
    - Plug in the board with a USB cable.
-   - In the bottom bar, click the environment picker (it says `Default` or `env:rev2`) and choose **`env:boardcheck`**.
+   - In the bottom bar, click the environment picker and choose **`env:boardcheck`**.
    - Click **Upload** (the → arrow), then open the **Serial Monitor** (the plug icon).
-   - It will say something like *"You have a Rev2 board. Choose env:rev2 in the PlatformIO toolbar."* Switch to that environment and click **Upload** again. Tilt the board!
-
-Your own code lives in `src/main.cpp`. The `examples/` folder has small sketches for Wednesday: copy one into `src/main.cpp` to try it.
+   - It will report Rev1 or Rev2. Then select **`env:brian`** and upload the BLE receiver.
 
 ## BRIAN e-nose over BLE
 
 Power the e-nose separately; no signal wires to the Nano are needed. Select
 `env:brian`, upload, and open the Serial Monitor at 115200 baud. The Nano scans
 for `Brian-XXXXXX` (or `BRIAN`), connects, and prints decoded gas and
-environment frames, normally every five seconds. This separate environment
-leaves the tilt sketch unchanged. Disconnect other BLE clients if BRIAN is
+environment frames, normally every five seconds. Disconnect other BLE clients if BRIAN is
 already connected.
 
 The receiver expects BRIAN firmware with version 1 binary frames. If it connects

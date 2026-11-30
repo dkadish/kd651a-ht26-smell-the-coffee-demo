@@ -32,9 +32,9 @@ void report() {
 
   Serial.println();
   if (rev1 && !rev2) {
-    Serial.println("You have a Rev1 board. Choose env:rev1 in the PlatformIO toolbar.");
+    Serial.println("You have a Rev1 board. Choose env:brian to run the BLE receiver.");
   } else if (rev2 && !rev1) {
-    Serial.println("You have a Rev2 board. Choose env:rev2 in the PlatformIO toolbar.");
+    Serial.println("You have a Rev2 board. Choose env:brian to run the BLE receiver.");
   } else if (rev1 && rev2) {
     Serial.println("Strange: both motion sensors answered. Ask a teacher to have a look.");
   } else {
