@@ -7,19 +7,19 @@ This file is the student's own. They will adapt it in class. Follow what it says
 ## About the student
 
 <!-- The assistant fills this in during the first chat. You can also edit it yourself. -->
-- Programming experience:
-- Languages known:
-- Arduino or microcontrollers before:
-- Electronics experience:
-- How I like things explained:
-- What I want help with most:
+- Programming experience: Lots
+- Languages known: C++/C, Python, Javascript, Java, C#
+- Arduino or microcontrollers before: Lots
+- Electronics experience: Lots
+- How I like things explained: Minimal
+- What I want help with most: Getting code to work
 
 ## My setup
 
 <!-- Keep this up to date. The assistant updates it when you add or move parts. -->
-- Board revision (Rev1 or Rev2):
+- Board revision (Rev1 or Rev2): Rev1
 - Wiring (part -> pin):
-  - (nothing wired yet)
+  - BRIAN e-nose -> BLE (wireless; no pins)
 - My ritual, in one or two sentences:
 - What my project does so far:
 

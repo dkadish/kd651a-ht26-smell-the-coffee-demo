@@ -22,6 +22,20 @@ Your starter workspace for the Arduino Nano 33 BLE Sense.
 
 Your own code lives in `src/main.cpp`. The `examples/` folder has small sketches for Wednesday: copy one into `src/main.cpp` to try it.
 
+## BRIAN e-nose over BLE
+
+Power the e-nose separately; no signal wires to the Nano are needed. Select
+`env:brian`, upload, and open the Serial Monitor at 115200 baud. The Nano scans
+for `Brian-XXXXXX` (or `BRIAN`), connects, and prints decoded gas and
+environment frames, normally every five seconds. This separate environment
+leaves the tilt sketch unchanged. Disconnect other BLE clients if BRIAN is
+already connected.
+
+The receiver expects BRIAN firmware with version 1 binary frames. If it connects
+but receives nothing, check BRIAN's Serial Monitor for MTU warnings: the gas
+frame requires an ATT MTU of at least 61. The receiver requests 64. You can
+change `NO_DATA_WARNING` in `src/brian.cpp` to adjust the warning timeout.
+
 ## If something goes wrong
 
 - **Nothing happens when you plug in the board.** Some USB cables only charge and can't carry data. Try another cable.
