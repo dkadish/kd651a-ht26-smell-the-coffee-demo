@@ -1,10 +1,22 @@
 #include <Arduino.h>
 #include <ArduinoBLE.h>
+#include <Arduino_HS300x.h>
 #include <utility/ATT.h>
 #include <string.h>
+#include "breath_detector.h"
 
 // ---- Knobs ----------------------------------------------------------
 const unsigned long NO_DATA_WARNING = 15000;  // warn after 15 seconds without frames
+const bool ENABLE_BRIAN = false;  // true = also connect to BRIAN over BLE and print its data
+const unsigned long BREATH_SAMPLE_INTERVAL = 500;  // sensor readings in milliseconds
+const BreathSettings BREATH_SETTINGS = {
+  0.9f,   // humidity rise (% RH per second) that counts as a breath
+  0.4f,   // rise below this allows the detector to reset
+  1000,   // milliseconds of slower rise before another breath can count
+  2000,   // discard comparisons across longer sampling gaps (milliseconds)
+  10000,  // milliseconds without a breath before the after state
+  30000   // milliseconds in the after state before background
+};
 // ---------------------------------------------------------------------
 
 const char GAS_UUID[] = "9f4c8f2b-5e0a-4b8e-9f0d-6d9a1c2e7b34";
@@ -21,6 +33,17 @@ const char *const ENV_NAMES[] = {
 BLEDevice brian;
 unsigned long lastFrame = 0;
 bool warnedNoData = false;
+bool breathSensorReady = false;
+unsigned long lastBreathSample = 0;
+BreathDetector breathDetector(BREATH_SETTINGS);
+
+void printBreathState(BreathState state) {
+  switch (state) {
+    case BreathState::Background: Serial.println("Breath state: background"); break;
+    case BreathState::Active: Serial.println("Breath state: active"); break;
+    case BreathState::After: Serial.println("Breath state: after"); break;
+  }
+}
 
 uint16_t readU16(const uint8_t *bytes) {
   return static_cast<uint16_t>(bytes[0]) |
@@ -87,6 +110,14 @@ bool startScan() {
 void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 3000) {}
+  delay(200);  // let the sensor power rail settle
+  breathSensorReady = HS300x.begin();
+  if (!breathSensorReady) {
+    Serial.println("Could not start the Rev2 temperature/humidity sensor. Check board revision.");
+  } else {
+    printBreathState(breathDetector.state());
+  }
+  if (!ENABLE_BRIAN) return;
   if (!BLE.begin()) {
     Serial.println("BLE failed to start. Reset the Nano to retry.");
     return;
@@ -97,6 +128,37 @@ void setup() {
 }
 
 void loop() {
+  if (!breathSensorReady && millis() - lastBreathSample >= 2000) {
+    lastBreathSample = millis();
+    breathSensorReady = HS300x.begin();
+    Serial.println(breathSensorReady ? "Temperature/humidity sensor started." : "Temperature/humidity sensor not found (HS300x.begin failed); retrying.");
+  }
+  if (breathSensorReady && millis() - lastBreathSample >= BREATH_SAMPLE_INTERVAL) {
+    lastBreathSample = millis();
+    float temperature = HS300x.readTemperature();
+    float humidity = HS300x.readHumidity();
+    Serial.print("Nano breath sensor: ");
+    Serial.print(temperature, 2);
+    Serial.print(" C, ");
+    Serial.print(humidity, 2);
+    Serial.println(" % RH");
+    if (isfinite(humidity)) {
+      BreathState before = breathDetector.state();
+      if (breathDetector.sample(humidity, millis())) {
+        Serial.println("Breath event: humidity rising");
+      }
+      if (breathDetector.state() != before) printBreathState(breathDetector.state());
+    } else {
+      Serial.println("Invalid humidity reading; skipping breath detection.");
+    }
+  }
+
+  BreathState before = breathDetector.state();
+  breathDetector.update(millis());
+  if (breathDetector.state() != before) printBreathState(breathDetector.state());
+
+  if (!ENABLE_BRIAN) return;
+
   if (brian) {
     if (brian.connected()) {
       BLE.poll();

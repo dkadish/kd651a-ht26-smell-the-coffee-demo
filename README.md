@@ -33,6 +33,20 @@ but receives nothing, check BRIAN's Serial Monitor for MTU warnings: the gas
 frame requires an ATT MTU of at least 61. The receiver requests 64. You can
 change `NO_DATA_WARNING` in `src/brian.cpp` to adjust the warning timeout.
 
+## Breath sensor experiment
+
+The receiver prints the Rev2 Nano's onboard temperature and humidity every
+500 ms. A rapid humidity rise is treated as an exhale event: one event starts
+the active state, 10 seconds without another event starts the after state,
+and 30 seconds later it returns to background. A new event during the after
+state returns to active. State changes and events appear in the Serial Monitor.
+
+This is a heuristic, not a measure of breath depth: other humidity changes can
+trigger it, and some breaths may be missed. Adjust `BREATH_SAMPLE_INTERVAL`
+and `BREATH_SETTINGS` in `src/brian.cpp` to tune sampling, humidity-rise
+thresholds, rearming, and timing. BLE connection and discovery can interrupt
+sampling; comparisons across long gaps are discarded.
+
 ## If something goes wrong
 
 - **Nothing happens when you plug in the board.** Some USB cables only charge and can't carry data. Try another cable.

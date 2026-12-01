@@ -17,11 +17,11 @@ This file is the student's own. They will adapt it in class. Follow what it says
 ## My setup
 
 <!-- Keep this up to date. The assistant updates it when you add or move parts. -->
-- Board revision (Rev1 or Rev2): Rev1
+- Board revision (Rev1 or Rev2): Rev
 - Wiring (part -> pin):
   - BRIAN e-nose -> BLE (wireless; no pins)
-- My ritual, in one or two sentences:
-- What my project does so far:
+- My ritual, in one or two sentences: Detect a series of deep breaths, then enter a timed state before returning to the background.
+- What my project does so far: Receives BRIAN BLE frames and reads the Nano's onboard temperature and humidity.
 
 ## First chat: get to know the student
 
