@@ -15,6 +15,7 @@ const uint8_t LED_BRIGHTNESS = 100;  // 0-255 colour brightness of the onboard R
 const uint8_t PULSE_COLOUR[3] = {255, 120, 0};  // red, green, blue of the pulse while breathing
 const unsigned long PULSE_PERIOD = 2000;  // milliseconds per pulse while breathing
 const float PULSE_MIN = 0.1f;  // dimmest point of the pulse (0-1)
+const unsigned long SETTLE_TIME = 1500;  // milliseconds to blend from the pulse to the result colour
 const unsigned long FADE_TIME = 5000;  // milliseconds to fade out after the after state
 const unsigned long BREATH_SAMPLE_INTERVAL = 500;  // sensor readings in milliseconds
 const BreathSettings BREATH_SETTINGS = {
@@ -49,9 +50,13 @@ uint8_t ledR = 0, ledG = 0, ledB = 0;  // result colour, latched when breathing 
 BreathState lastState = BreathState::Background;
 unsigned long fadeStart = 0;
 bool fading = false;
+uint8_t shownR = 0, shownG = 0, shownB = 0;  // colour currently on the LED
+uint8_t settleR = 0, settleG = 0, settleB = 0;  // colour the blend starts from
+unsigned long settleStart = 0;
 
 // Onboard RGB LED is active LOW, so invert the PWM value.
 void showColour(uint8_t r, uint8_t g, uint8_t b) {
+  shownR = r; shownG = g; shownB = b;
   analogWrite(LEDR, 255 - r);
   analogWrite(LEDG, 255 - g);
   analogWrite(LEDB, 255 - b);
@@ -90,6 +95,10 @@ void updateLed(BreathState state) {
         Serial.println("No BRIAN reading yet; using the pulse colour as the result.");
       }
     }
+    if (state == BreathState::After) {
+      settleR = shownR; settleG = shownG; settleB = shownB;
+      settleStart = now;
+    }
     fading = state == BreathState::Background && lastState == BreathState::After;
     fadeStart = now;
     lastState = state;
@@ -102,7 +111,10 @@ void updateLed(BreathState state) {
                PULSE_COLOUR[1] * LED_BRIGHTNESS / 255 * level,
                PULSE_COLOUR[2] * LED_BRIGHTNESS / 255 * level);
   } else if (state == BreathState::After) {
-    showColour(ledR, ledG, ledB);
+    float mix = min(1.0f, static_cast<float>(now - settleStart) / SETTLE_TIME);
+    showColour(settleR + (ledR - settleR) * mix,
+               settleG + (ledG - settleG) * mix,
+               settleB + (ledB - settleB) * mix);
   } else if (fading && now - fadeStart < FADE_TIME) {
     float level = 1.0f - static_cast<float>(now - fadeStart) / FADE_TIME;
     showColour(ledR * level, ledG * level, ledB * level);
