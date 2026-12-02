@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <ArduinoBLE.h>
+#include <Adafruit_NeoPixel.h>
 #include <Arduino_HS300x.h>
 #include <utility/ATT.h>
 #include <string.h>
@@ -9,13 +10,15 @@
 const unsigned long NO_DATA_WARNING = 15000;  // warn after 15 seconds without frames
 const bool ENABLE_BRIAN = true;  // connect to BRIAN over BLE
 const bool PRINT_BRIAN_FRAMES = false;  // true = print every BRIAN frame in full
-const float SENSOR_LOW = 0.0f;    // first gas value shown as blue
-const float SENSOR_HIGH = 10.0f;  // first gas value shown as red (green is halfway)
-const uint8_t LED_BRIGHTNESS = 100;  // 0-255 colour brightness of the onboard RGB LED
-const uint8_t PULSE_COLOUR[3] = {255, 120, 0};  // red, green, blue of the pulse while breathing
+const uint8_t RING_PIN = 6;  // NeoPixel ring data-in pin (D6)
+const uint8_t RING_BRIGHTNESS = 50;  // 0-255, keep low
+const float SENSOR_LOW = 0.0f;    // gas value shown as blue
+const float SENSOR_HIGH = 1.2f;  // gas value shown as red (green is halfway)
+const uint8_t PULSE_COLOUR[3] = {255, 60, 140};  // pink pulse while breathing (red, green, blue)
 const unsigned long PULSE_PERIOD = 2000;  // milliseconds per pulse while breathing
 const float PULSE_MIN = 0.1f;  // dimmest point of the pulse (0-1)
-const unsigned long SETTLE_TIME = 1500;  // milliseconds to blend from the pulse to the result colour
+const unsigned long INDICATOR_PERIOD = 4000;  // milliseconds per white fade of the indicator LED
+const unsigned long SETTLE_TIME = 1500;  // milliseconds to blend from the pulse to the result
 const unsigned long FADE_TIME = 5000;  // milliseconds to fade out after the after state
 const unsigned long BREATH_SAMPLE_INTERVAL = 500;  // sensor readings in milliseconds
 const BreathSettings BREATH_SETTINGS = {
@@ -27,6 +30,9 @@ const BreathSettings BREATH_SETTINGS = {
   30000   // milliseconds in the after state before background
 };
 // ---------------------------------------------------------------------
+
+const int RING_LEDS = 12;
+const int INDICATOR_LED = 0;  // white indicator position; the 11 gas channels fill the LEDs after it
 
 const char GAS_UUID[] = "9f4c8f2b-5e0a-4b8e-9f0d-6d9a1c2e7b34";
 const char ENV_UUID[] = "c2d7a8e1-7f34-4d6b-9a02-1b5e8c4f6d70";
@@ -45,33 +51,40 @@ bool warnedNoData = false;
 bool breathSensorReady = false;
 unsigned long lastBreathSample = 0;
 BreathDetector breathDetector(BREATH_SETTINGS);
-float latestSensor = NAN;  // first gas value (HCHO) from the newest BRIAN frame
-uint8_t ledR = 0, ledG = 0, ledB = 0;  // result colour, latched when breathing stops
+float latestGas[12];  // newest BRIAN gas values, NAN if absent
+struct Rgb { float r, g, b; };
+Rgb result[RING_LEDS];  // colours latched when breathing stops
+Rgb settleFrom[RING_LEDS];  // colours the blend starts from
+Rgb shown[RING_LEDS];  // colours currently on the ring
 BreathState lastState = BreathState::Background;
 unsigned long fadeStart = 0;
-bool fading = false;
-uint8_t shownR = 0, shownG = 0, shownB = 0;  // colour currently on the LED
-uint8_t settleR = 0, settleG = 0, settleB = 0;  // colour the blend starts from
 unsigned long settleStart = 0;
+bool fading = false;
+unsigned long lastRingUpdate = 0;
+Adafruit_NeoPixel ring(RING_LEDS, RING_PIN, NEO_GRB + NEO_KHZ800);
 
-// Onboard RGB LED is active LOW, so invert the PWM value.
-void showColour(uint8_t r, uint8_t g, uint8_t b) {
-  shownR = r; shownG = g; shownB = b;
-  analogWrite(LEDR, 255 - r);
-  analogWrite(LEDG, 255 - g);
-  analogWrite(LEDB, 255 - b);
+// Map a sensor value to a full-brightness hue: blue (low) -> green -> red (high).
+// A missing value counts as the lowest value (blue) so the LED never goes dark.
+Rgb valueColour(float value) {
+  if (!isfinite(value)) value = SENSOR_LOW;
+  float t = constrain((value - SENSOR_LOW) / (SENSOR_HIGH - SENSOR_LOW), 0.0f, 1.0f);
+  float hue = 240.0f * (1.0f - t);  // 240 degrees = blue, 0 = red
+  float h = hue / 60.0f;
+  float x = 1.0f - fabsf(fmodf(h, 2.0f) - 1.0f);
+  float r = 0, g = 0, bl = 0;
+  if (h < 1) { r = 1; g = x; }
+  else if (h < 2) { r = x; g = 1; }
+  else if (h < 3) { g = 1; bl = x; }
+  else if (h < 4) { g = x; bl = 1; }
+  else { r = x; bl = 1; }
+  return {r * 255.0f, g * 255.0f, bl * 255.0f};
 }
 
-// Map a sensor value to blue (low) -> green -> red (high).
-void latchColour(float value) {
-  float t = (value - SENSOR_LOW) / (SENSOR_HIGH - SENSOR_LOW);
-  t = constrain(t, 0.0f, 1.0f) * 2.0f;
-  float low = t < 1.0f ? 1.0f - t : 0.0f;
-  float mid = t < 1.0f ? t : 2.0f - t;
-  float high = t < 1.0f ? 0.0f : t - 1.0f;
-  ledR = high * LED_BRIGHTNESS;
-  ledG = mid * LED_BRIGHTNESS;
-  ledB = low * LED_BRIGHTNESS;
+void showRing() {
+  for (int i = 0; i < RING_LEDS; ++i) {
+    ring.setPixelColor(i, ring.Color(shown[i].r, shown[i].g, shown[i].b));
+  }
+  ring.show();
 }
 
 void printBreathState(BreathState state) {
@@ -82,21 +95,19 @@ void printBreathState(BreathState state) {
   }
 }
 
+void setAll(Rgb c) {
+  for (int i = 0; i < RING_LEDS; ++i) shown[i] = c;
+}
+
 void updateLed(BreathState state) {
   unsigned long now = millis();
   if (state != lastState) {
-    if (state == BreathState::After && lastState == BreathState::Active) {
-      if (isfinite(latestSensor)) {
-        latchColour(latestSensor);
-      } else {
-        ledR = PULSE_COLOUR[0] * LED_BRIGHTNESS / 255;
-        ledG = PULSE_COLOUR[1] * LED_BRIGHTNESS / 255;
-        ledB = PULSE_COLOUR[2] * LED_BRIGHTNESS / 255;
-        Serial.println("No BRIAN reading yet; using the pulse colour as the result.");
-      }
-    }
     if (state == BreathState::After) {
-      settleR = shownR; settleG = shownG; settleB = shownB;
+      if (lastState == BreathState::Active) {
+        for (int i = 0; i < 11; ++i) result[(INDICATOR_LED + 1 + i) % RING_LEDS] = valueColour(latestGas[i]);
+        Serial.println(isfinite(latestGas[0]) ? "Result colours latched from BRIAN values." : "No BRIAN values yet; result LEDs use the lowest colour.");
+      }
+      for (int i = 0; i < RING_LEDS; ++i) settleFrom[i] = shown[i];
       settleStart = now;
     }
     fading = state == BreathState::Background && lastState == BreathState::After;
@@ -107,20 +118,29 @@ void updateLed(BreathState state) {
   if (state == BreathState::Active) {
     float phase = 0.5f - 0.5f * cosf(2.0f * PI * (now % PULSE_PERIOD) / PULSE_PERIOD);
     float level = PULSE_MIN + (1.0f - PULSE_MIN) * phase;
-    showColour(PULSE_COLOUR[0] * LED_BRIGHTNESS / 255 * level,
-               PULSE_COLOUR[1] * LED_BRIGHTNESS / 255 * level,
-               PULSE_COLOUR[2] * LED_BRIGHTNESS / 255 * level);
+    setAll({PULSE_COLOUR[0] * level, PULSE_COLOUR[1] * level, PULSE_COLOUR[2] * level});
   } else if (state == BreathState::After) {
+    float indicator = 0.5f - 0.5f * cosf(2.0f * PI * (now % INDICATOR_PERIOD) / INDICATOR_PERIOD);
+    result[INDICATOR_LED] = {255 * indicator, 255 * indicator, 255 * indicator};
     float mix = min(1.0f, static_cast<float>(now - settleStart) / SETTLE_TIME);
-    showColour(settleR + (ledR - settleR) * mix,
-               settleG + (ledG - settleG) * mix,
-               settleB + (ledB - settleB) * mix);
+    for (int i = 0; i < RING_LEDS; ++i) {
+      shown[i] = {settleFrom[i].r + (result[i].r - settleFrom[i].r) * mix,
+                  settleFrom[i].g + (result[i].g - settleFrom[i].g) * mix,
+                  settleFrom[i].b + (result[i].b - settleFrom[i].b) * mix};
+    }
   } else if (fading && now - fadeStart < FADE_TIME) {
     float level = 1.0f - static_cast<float>(now - fadeStart) / FADE_TIME;
-    showColour(ledR * level, ledG * level, ledB * level);
+    for (int i = 0; i < RING_LEDS; ++i) {
+      shown[i] = {result[i].r * level, result[i].g * level, result[i].b * level};
+    }
+    shown[INDICATOR_LED] = {0, 0, 0};
   } else {
     fading = false;
-    showColour(0, 0, 0);
+    setAll({0, 0, 0});
+  }
+  if (now - lastRingUpdate >= 20) {
+    lastRingUpdate = now;
+    showRing();
   }
 }
 
@@ -153,11 +173,22 @@ void printFrame(BLEDevice, BLECharacteristic characteristic) {
 
   lastFrame = millis();
   warnedNoData = false;
-  if (gas && (readU16(frame + 8) & 1)) {
-    uint32_t bits = readU32(frame + 10);
-    memcpy(&latestSensor, &bits, sizeof(latestSensor));
-    Serial.print("BRIAN first sensor (HCHO): ");
-    Serial.println(latestSensor, 3);
+  if (gas) {
+    const uint16_t gasMask = readU16(frame + 8);
+    for (int i = 0; i < 12; ++i) {
+      uint32_t bits = readU32(frame + 10 + i * 4);
+      float value;
+      memcpy(&value, &bits, sizeof(value));
+      latestGas[i] = (gasMask & (1u << i)) ? value : NAN;
+    }
+    Serial.print("BRIAN gas values:");
+    for (int i = 0; i < 11; ++i) {
+      Serial.print(' ');
+      Serial.print(GAS_NAMES[i]);
+      Serial.print('=');
+      Serial.print(latestGas[i], 3);
+    }
+    Serial.println();
   }
   if (!PRINT_BRIAN_FRAMES) return;
   Serial.print(gas ? "Gas" : "Environment");
@@ -195,7 +226,11 @@ bool startScan() {
 
 void setup() {
   Serial.begin(115200);
-  showColour(0, 0, 0);
+  for (int i = 0; i < 12; ++i) latestGas[i] = NAN;
+  ring.begin();
+  ring.setBrightness(RING_BRIGHTNESS);
+  ring.clear();
+  ring.show();
   while (!Serial && millis() < 3000) {}
   delay(200);  // let the sensor power rail settle
   breathSensorReady = HS300x.begin();

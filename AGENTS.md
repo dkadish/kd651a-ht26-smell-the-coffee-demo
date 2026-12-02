@@ -20,6 +20,7 @@ This file is the student's own. They will adapt it in class. Follow what it says
 - Board revision (Rev1 or Rev2): Rev
 - Wiring (part -> pin):
   - BRIAN e-nose -> BLE (wireless; no pins)
+  - NeoPixel ring (12 LEDs) DIN -> D6 via ~470 ohm resistor; PWR -> 3V3; GND -> GND (planned, not yet confirmed wired)
 - My ritual, in one or two sentences: Detect a series of deep breaths, then enter a timed state before returning to the background.
 - What my project does so far: Receives BRIAN BLE frames and reads the Nano's onboard temperature and humidity.
 
